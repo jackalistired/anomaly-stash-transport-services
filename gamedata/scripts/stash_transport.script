@@ -1,0 +1,100 @@
+-- Stash Transport Services
+-- Test 3: preview a transfer between two stashes without moving anything.
+
+local LOG_PREFIX = "[stash_transport]"
+
+-- Temporary test IDs from your save.
+local TEST_SOURCE_ID = 32001
+local TEST_DESTINATION_ID = 31744
+
+local function log(message)
+    printf(LOG_PREFIX .. " " .. tostring(message))
+end
+
+local function get_stash_weight(stash)
+    if not stash then
+        return nil
+    end
+
+    local weight = 0
+    local item_count = 0
+
+    stash:iterate_inventory_box(function(_, item)
+        weight = weight + item:weight()
+        item_count = item_count + 1
+    end)
+
+    return weight, item_count
+end
+
+local function preview_transfer()
+    log("Starting transfer preview.")
+
+    local source = get_object_by_id(TEST_SOURCE_ID)
+    local destination = get_object_by_id(TEST_DESTINATION_ID)
+
+    if not source then
+        log("Source stash is not currently available: " .. tostring(TEST_SOURCE_ID))
+        return true
+    end
+
+    if not destination then
+        log(
+            "Destination stash is not currently available: "
+            .. tostring(TEST_DESTINATION_ID)
+        )
+        return true
+    end
+
+    local source_weight, source_count = get_stash_weight(source)
+    local destination_weight, destination_count = get_stash_weight(destination)
+
+    local destination_section = destination:section()
+
+    local destination_capacity =
+        ini_sys:r_float_ex(destination_section, "capacity") or 60
+
+    local combined_weight = source_weight + destination_weight
+    local free_capacity = destination_capacity - destination_weight
+    local transfer_fits = combined_weight <= destination_capacity
+
+    log(
+        "Source:"
+        .. " ID=" .. tostring(TEST_SOURCE_ID)
+        .. " ITEMS=" .. tostring(source_count)
+        .. " WEIGHT=" .. tostring(source_weight)
+    )
+
+    log(
+        "Destination:"
+        .. " ID=" .. tostring(TEST_DESTINATION_ID)
+        .. " ITEMS=" .. tostring(destination_count)
+        .. " WEIGHT=" .. tostring(destination_weight)
+        .. " CAPACITY=" .. tostring(destination_capacity)
+        .. " FREE=" .. tostring(free_capacity)
+    )
+
+    log(
+        "Transfer preview:"
+        .. " COMBINED_WEIGHT=" .. tostring(combined_weight)
+        .. " FITS=" .. tostring(transfer_fits)
+    )
+
+    return true
+end
+
+function load_state(m_data)
+    log("Save loaded. Scheduling transfer preview.")
+
+    CreateTimeEvent(
+        "stash_transport",
+        "preview_transfer",
+        1,
+        preview_transfer
+    )
+end
+
+function on_game_start()
+    log("Script loaded.")
+    RegisterScriptCallback("load_state", load_state)
+end
