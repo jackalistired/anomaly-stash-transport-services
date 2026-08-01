@@ -1,10 +1,7 @@
 -- Stash Transport Services
--- Test 4b: move all items, then verify after the engine processes the transfer.
+-- Test 5: build a list of available player-created stashes.
 
 local LOG_PREFIX = "[stash_transport]"
-
-local TEST_SOURCE_ID = 32001
-local TEST_DESTINATION_ID = 31744
 
 local function log(message)
     printf(LOG_PREFIX .. " " .. tostring(message))
@@ -26,112 +23,85 @@ local function get_stash_weight(stash)
     return weight, item_count
 end
 
-local function verify_transfer()
-    local source = get_object_by_id(TEST_SOURCE_ID)
-    local destination = get_object_by_id(TEST_DESTINATION_ID)
+local function build_stash_list()
+    log("Building player stash list.")
 
-    if not source or not destination then
-        log("Verification failed: one or both stashes are unavailable.")
+    local m_data = alife_storage_manager.get_state()
+    local registered_stashes = m_data.player_created_stashes
+
+    if not registered_stashes then
+        log("No player-created stashes are registered.")
         return true
     end
 
-    local source_weight, source_count = get_stash_weight(source)
-    local destination_weight, destination_count =
-        get_stash_weight(destination)
+    local available_stashes = {}
 
-    log(
-        "Delayed verification:"
-        .. " SOURCE_ITEMS=" .. tostring(source_count)
-        .. " SOURCE_WEIGHT=" .. tostring(source_weight)
-        .. " DEST_ITEMS=" .. tostring(destination_count)
-        .. " DEST_WEIGHT=" .. tostring(destination_weight)
-    )
+    for stash_id, item_section in pairs(registered_stashes) do
+        local stash = get_object_by_id(stash_id)
 
-    return true
-end
+        if stash then
+            local weight, item_count = get_stash_weight(stash)
+            local section = stash:section()
+            local capacity =
+                ini_sys:r_float_ex(section, "capacity") or 60
 
-local function transfer_test()
-    log("Starting real transfer test.")
+            local position = stash:position()
 
-    local source = get_object_by_id(TEST_SOURCE_ID)
-    local destination = get_object_by_id(TEST_DESTINATION_ID)
-
-    if not source then
-        log("Source stash is unavailable: " .. tostring(TEST_SOURCE_ID))
-        return true
+            available_stashes[#available_stashes + 1] = {
+                id = stash_id,
+                item_section = item_section,
+                section = section,
+                weight = weight,
+                item_count = item_count,
+                capacity = capacity,
+                position = position
+            }
+        else
+            log(
+                "Registered stash is currently unavailable:"
+                .. " ID=" .. tostring(stash_id)
+                .. " ITEM_SECTION=" .. tostring(item_section)
+            )
+        end
     end
 
-    if not destination then
-        log(
-            "Destination stash is unavailable: "
-            .. tostring(TEST_DESTINATION_ID)
-        )
-        return true
-    end
-
-    local source_weight, source_count = get_stash_weight(source)
-    local destination_weight, destination_count =
-        get_stash_weight(destination)
-
-    local destination_section = destination:section()
-    local destination_capacity =
-        ini_sys:r_float_ex(destination_section, "capacity") or 60
-
-    local combined_weight = source_weight + destination_weight
-
-    log(
-        "Before transfer:"
-        .. " SOURCE_ITEMS=" .. tostring(source_count)
-        .. " SOURCE_WEIGHT=" .. tostring(source_weight)
-        .. " DEST_ITEMS=" .. tostring(destination_count)
-        .. " DEST_WEIGHT=" .. tostring(destination_weight)
-        .. " DEST_CAPACITY=" .. tostring(destination_capacity)
-    )
-
-    if combined_weight > destination_capacity then
-        log(
-            "Transfer cancelled: combined weight "
-            .. tostring(combined_weight)
-            .. " exceeds capacity "
-            .. tostring(destination_capacity)
-        )
-        return true
-    end
-
-    local items_to_move = {}
-
-    source:iterate_inventory_box(function(_, item)
-        items_to_move[#items_to_move + 1] = item
+    table.sort(available_stashes, function(a, b)
+        return a.id < b.id
     end)
 
-    for _, item in ipairs(items_to_move) do
-        source:transfer_item(item, destination)
-    end
-
     log(
-        "Submitted transfer of "
-        .. tostring(#items_to_move)
-        .. " items. Scheduling verification."
+        "Available player stashes: "
+        .. tostring(#available_stashes)
     )
 
-    CreateTimeEvent(
-        "stash_transport",
-        "verify_real_transfer",
-        0.5,
-        verify_transfer
-    )
+    for index, stash in ipairs(available_stashes) do
+        log(
+            "Option " .. tostring(index)
+            .. ": ID=" .. tostring(stash.id)
+            .. " ITEM_SECTION=" .. tostring(stash.item_section)
+            .. " OBJECT_SECTION=" .. tostring(stash.section)
+            .. " ITEMS=" .. tostring(stash.item_count)
+            .. " WEIGHT=" .. tostring(stash.weight)
+            .. " CAPACITY=" .. tostring(stash.capacity)
+            .. " FREE=" .. tostring(stash.capacity - stash.weight)
+            .. " POSITION="
+            .. tostring(stash.position.x) .. ","
+            .. tostring(stash.position.y) .. ","
+            .. tostring(stash.position.z)
+        )
+    end
 
     return true
 end
 
 function load_state(m_data)
-    log("Save loaded. Scheduling real transfer test.")
+    log("Save loaded. Scheduling stash-list build.")
 
     CreateTimeEvent(
         "stash_transport",
-        "real_transfer_test",
+        "build_stash_list",
         1,
-        transfer_test
+        build_stash_list
     )
 end
 
